@@ -1,0 +1,1309 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Jogo de Ordenar Cronologicamente</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono para o cronômetro -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome para ícones nítidos -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+            overscroll-behavior-y: contain;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .font-mono-timer {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Estilo customizado para cartões arrastáveis */
+        .draggable-card {
+            touch-action: none; /* Essencial para arrastar fluido no celular sem puxar a página */
+            user-select: none;
+            -webkit-user-select: none;
+            transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+        }
+
+        .draggable-card:active {
+            cursor: grabbing;
+        }
+
+        /* Clone flutuante durante o arraste tátil/mouse */
+        .drag-ghost {
+            position: fixed;
+            pointer-events: none;
+            z-index: 9999;
+            opacity: 0.95;
+            transform: scale(1.04) rotate(1.5deg);
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2), 0 10px 10px -5px rgba(0, 0, 0, 0.1);
+            transition: none !important;
+        }
+
+        /* Destaque na zona de soltura quando o cartão passa por cima */
+        .drop-zone-active {
+            border-color: #4f46e5 !important;
+            background-color: #eef2ff !important;
+            transform: scale(1.01);
+        }
+
+        /* Destaque quando um cartão é selecionado via clique/toque rápido */
+        .card-selected {
+            border-color: #4f46e5 !important;
+            background-color: #eef2ff !important;
+            box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.35) !important;
+        }
+
+        /* Scrollbar discreta */
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+
+        @keyframes pulse-subtle {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.75; }
+        }
+        .animate-pulse-subtle {
+            animation: pulse-subtle 2s infinite;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-100 text-slate-900">
+
+    <!-- Notificação Toast Customizada (Substitui alert/confirm) -->
+    <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-11/12 max-w-md pointer-events-none"></div>
+
+    <!-- Modal de Confirmação Customizado -->
+    <div id="confirm-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 border border-slate-200 transform transition-all">
+            <div class="w-12 h-12 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mb-4 text-xl">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <h3 id="confirm-title" class="text-lg font-bold text-slate-900 mb-2">Confirmar ação</h3>
+            <p id="confirm-message" class="text-sm text-slate-600 mb-6">Tem certeza que deseja prosseguir?</p>
+            <div class="flex gap-3 justify-end">
+                <button id="confirm-cancel-btn" class="px-4 py-2.5 rounded-xl font-semibold text-sm text-slate-700 bg-slate-100 hover:bg-slate-200 transition">Cancelar</button>
+                <button id="confirm-ok-btn" class="px-4 py-2.5 rounded-xl font-semibold text-sm text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition">Confirmar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         TELA 1: INÍCIO (MINIMALISTA E DIRETA) + MODAL DO ORGANIZADOR
+         ===================================================================== -->
+    <main id="screen-start" class="flex-1 flex flex-col justify-center max-w-md w-full mx-auto p-5 sm:p-6 relative min-h-screen">
+        <!-- Botão Discreto de Configuração do Organizador no Canto Superior -->
+        <div class="absolute top-4 right-4 flex items-center gap-2">
+            <button id="btn-open-ranking-modal" type="button" title="Ver Ranking Atual" class="hidden w-10 h-10 rounded-full bg-white border border-slate-200 text-amber-500 hover:bg-amber-50 shadow-sm flex items-center justify-center transition relative">
+                <i class="fa-solid fa-trophy text-sm"></i>
+                <span id="start-ranking-badge" class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center">0</span>
+            </button>
+            <button id="btn-open-config" type="button" title="Configurar Desafio (Organizador)" class="w-10 h-10 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-indigo-600 hover:border-indigo-300 shadow-sm flex items-center justify-center transition">
+                <i class="fa-solid fa-gear text-base"></i>
+            </button>
+        </div>
+
+        <!-- Cartão Central Limpo -->
+        <div class="w-full">
+            <header class="text-center mb-8">
+                <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-600/25 mb-4">
+                    <i class="fa-solid fa-timeline text-3xl"></i>
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+                    Ordem Cronológica
+                </h1>
+                <p id="start-active-theme-label" class="text-xs font-bold uppercase tracking-wider text-indigo-600 mt-2 bg-indigo-50 inline-block px-3 py-1 rounded-full border border-indigo-100">
+                    Desafio: PVV
+                </p>
+            </header>
+
+            <form id="start-form" class="bg-white rounded-3xl shadow-md border border-slate-200/90 p-6 sm:p-7 space-y-5">
+                <div>
+                    <label for="player-name" class="block text-sm font-bold text-slate-700 mb-2">
+                        Qual é o seu nome?
+                    </label>
+                    <input type="text" id="player-name" placeholder="Digite seu nome..." maxlength="28" autocomplete="off" required
+                        class="w-full px-4 py-4 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/15 outline-none text-lg font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400 transition bg-slate-50 focus:bg-white">
+                </div>
+
+                <button id="btn-start-game" type="submit" class="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 active:scale-[0.98] text-white font-extrabold text-lg shadow-lg shadow-indigo-600/30 transition flex items-center justify-center gap-2.5">
+                    <span>Começar Desafio</span>
+                    <i class="fa-solid fa-arrow-right"></i>
+                </button>
+            </form>
+
+            <p class="text-center text-xs text-slate-400 mt-5">
+                O cronômetro inicia assim que você tocar em começar.
+            </p>
+        </div>
+    </main>
+
+    <!-- MODAL DE CONFIGURAÇÃO DO ORGANIZADOR (Oculto por padrão) -->
+    <div id="config-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-5 sm:p-6 border border-slate-200 my-auto">
+            <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
+                <div class="flex items-center gap-2">
+                    <div class="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center">
+                        <i class="fa-solid fa-sliders"></i>
+                    </div>
+                    <h2 class="text-base font-extrabold text-slate-900">Configurar Desafio</h2>
+                </div>
+                <button id="btn-close-config" type="button" class="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <!-- Abas: Temas Prontos vs Editar/Criar Itens -->
+            <div class="flex p-1 bg-slate-100 rounded-xl mb-4">
+                <button id="tab-presets" type="button" class="flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 bg-white text-indigo-600 shadow-sm">
+                    <i class="fa-solid fa-layer-group"></i> Temas Prontos
+                </button>
+                <button id="tab-custom" type="button" class="flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 text-slate-600 hover:text-slate-900">
+                    <i class="fa-solid fa-pen-to-square"></i> Personalizar Itens
+                </button>
+            </div>
+
+            <!-- Painel Temas Prontos -->
+            <div id="panel-presets" class="space-y-3">
+                <div id="themes-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
+                    <!-- Renderizado via JS -->
+                </div>
+            </div>
+
+            <!-- Painel Personalizar Itens -->
+            <div id="panel-custom" class="hidden space-y-3">
+                <p class="text-xs text-slate-600 bg-indigo-50 p-2.5 rounded-xl border border-indigo-100">
+                    Digite os retângulos na <strong>ordem cronológica correta (1º ao último)</strong>. Eles serão embaralhados na tela do jogo.
+                </p>
+                <div>
+                    <label for="custom-title" class="block text-xs font-bold text-slate-600 mb-1">Nome do Desafio</label>
+                    <input type="text" id="custom-title" placeholder="Ex: Etapas do Processo, História..." maxlength="40"
+                        class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-indigo-600 outline-none text-sm font-semibold">
+                </div>
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-xs font-bold text-slate-600">Ordem Correta (4 a 8 itens)</label>
+                        <span id="custom-count-badge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">4 itens</span>
+                    </div>
+                    <div id="custom-steps-list" class="space-y-2 max-h-52 overflow-y-auto pr-1">
+                        <!-- Inputs dinâmicos via JS -->
+                    </div>
+                    <button type="button" id="btn-add-step" class="mt-2.5 w-full py-2 px-3 rounded-xl border border-dashed border-slate-300 text-slate-600 hover:border-indigo-500 hover:text-indigo-600 font-semibold text-xs transition flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-plus"></i> Adicionar Retângulo
+                    </button>
+                </div>
+            </div>
+
+            <div class="mt-5 pt-3 border-t border-slate-100 flex justify-end">
+                <button id="btn-save-config" type="button" class="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm transition">
+                    Salvar Configuração
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         TELA 2: TABULEIRO DO JOGO (MOBILE-FIRST DRAG & DROP)
+         ===================================================================== -->
+    <section id="screen-game" class="hidden flex-1 flex flex-col max-w-5xl w-full mx-auto h-screen max-h-screen overflow-hidden">
+        <!-- Barra Superior Fixa (Header do Jogo) -->
+        <header class="bg-white border-b border-slate-200 px-3 py-2 sm:px-6 sm:py-3 flex items-center justify-between gap-2 shrink-0 shadow-sm z-20">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <button id="btn-quit-game" type="button" title="Sair da partida" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 transition">
+                    <i class="fa-solid fa-arrow-left"></i>
+                </button>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-xs font-bold text-indigo-600 truncate" id="game-player-badge">Jogador</span>
+                    </div>
+                    <h2 id="game-theme-title" class="text-sm sm:text-base font-extrabold text-slate-900 truncate">Título do Tema</h2>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+                <button id="btn-reset-board" type="button" title="Limpar Tudo" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition">
+                    <i class="fa-solid fa-rotate-left"></i>
+                </button>
+                <!-- Cronômetro em Tempo Real -->
+                <div class="flex items-center gap-2 bg-slate-900 text-white px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl shadow-inner">
+                    <i class="fa-regular fa-clock text-indigo-400 text-xs sm:text-sm animate-pulse-subtle"></i>
+                    <span id="game-timer" class="font-mono-timer text-sm sm:text-lg font-bold tracking-wider">00:00.0</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Dica Rápida de Interação -->
+        <div class="bg-indigo-50 border-b border-indigo-100 px-3 py-1 text-center text-[11px] sm:text-xs text-indigo-800 font-medium shrink-0">
+            <i class="fa-solid fa-hand-pointer mr-1"></i> <strong>Arraste</strong> os retângulos da esquerda para a direita ou <strong>toque</strong> para selecionar e posicionar.
+        </div>
+
+        <!-- Tabuleiro Central: Duas Colunas Lado a Lado Alinhadas (Otimizado para 10 itens no celular) -->
+        <div class="flex-1 grid grid-cols-2 gap-1.5 sm:gap-3 p-1.5 sm:p-3 max-w-4xl w-full mx-auto overflow-hidden">
+            
+            <!-- COLUNA ESQUERDA: EMBARALHADOS -->
+            <div class="flex flex-col bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden h-full">
+                <div class="px-2 py-1.5 sm:px-3 sm:py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
+                    <span class="text-[10px] sm:text-xs font-extrabold uppercase tracking-wide text-slate-700 flex items-center gap-1">
+                        <i class="fa-solid fa-shuffle text-amber-500"></i>
+                        <span>Embaralhados</span>
+                    </span>
+                    <span id="pool-remaining-badge" class="text-[10px] sm:text-xs font-extrabold px-1.5 py-0.2 rounded-md bg-slate-200 text-slate-700">10</span>
+                </div>
+                
+                <!-- Zona de Soltura do Pool (Alinhada verticalmente com os 10 slots) -->
+                <div id="shuffled-pool" data-drop-type="pool" class="flex-1 p-1 sm:p-2 flex flex-col justify-between gap-1 sm:gap-1.5 overflow-hidden transition-colors">
+                    <!-- Cartões embaralhados renderizados aqui -->
+                </div>
+            </div>
+
+            <!-- COLUNA DIREITA: ORDEM CRONOLÓGICA (SLOTS 1º ao 10º) -->
+            <div class="flex flex-col bg-white rounded-2xl border border-indigo-200 shadow-sm overflow-hidden h-full">
+                <div class="px-2 py-1.5 sm:px-3 sm:py-2 bg-indigo-50/80 border-b border-indigo-100 flex items-center justify-between shrink-0">
+                    <span class="text-[10px] sm:text-xs font-extrabold uppercase tracking-wide text-indigo-950 flex items-center gap-1">
+                        <i class="fa-solid fa-arrow-down-1-9 text-indigo-600"></i>
+                        <span>Ordem Cronológica</span>
+                    </span>
+                    <span class="text-[10px] font-bold text-indigo-600 hidden sm:inline">1º ao 10º</span>
+                </div>
+
+                <!-- Lista de Slots Numerados (Alinhados lado a lado) -->
+                <div id="timeline-slots" class="flex-1 p-1 sm:p-2 flex flex-col justify-between gap-1 sm:gap-1.5 overflow-hidden">
+                    <!-- Slots 1º, 2º, 3º... renderizados aqui -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Botão Inferior Fixo -->
+        <footer class="bg-white border-t border-slate-200 px-2.5 py-2 sm:px-5 sm:py-2.5 shrink-0 z-20">
+            <div class="max-w-4xl mx-auto">
+                <button id="btn-finish-game" type="button"
+                    class="w-full py-2.5 sm:py-3.5 px-5 rounded-xl sm:rounded-2xl font-black text-xs sm:text-base tracking-wide transition flex items-center justify-center gap-2 bg-slate-200 text-slate-500">
+                    <i class="fa-solid fa-flag-checkered"></i>
+                    <span id="btn-finish-text">FINALIZAR E VER RESULTADO (0/10)</span>
+                </button>
+            </div>
+        </footer>
+    </section>
+
+    <!-- =====================================================================
+         TELA 3: RESULTADO DETALHADO E RANKING (PLACAR)
+         ===================================================================== -->
+    <section id="screen-result" class="hidden flex-1 flex flex-col max-w-3xl w-full mx-auto p-4 sm:p-6 space-y-5">
+        <!-- Card Principal de Resumo -->
+        <div id="result-summary-card" class="bg-white rounded-3xl shadow-sm border border-slate-200 p-6 text-center">
+            <div id="result-badge-icon" class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-indigo-100 text-indigo-600 text-3xl mb-3 shadow-sm">
+                <i class="fa-solid fa-medal"></i>
+            </div>
+            <h2 id="result-headline" class="text-2xl font-extrabold text-slate-900">Resultado</h2>
+            <p id="result-subheadline" class="text-sm text-slate-500 mt-1">Confira seu desempenho abaixo.</p>
+
+            <!-- Métricas: Acertos e Tempo -->
+            <div class="grid grid-cols-2 gap-3 mt-5">
+                <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200/80">
+                    <span class="block text-xs font-bold uppercase tracking-wider text-slate-400">Acertos</span>
+                    <div class="mt-1 flex items-baseline justify-center gap-1">
+                        <span id="result-score" class="text-3xl font-black text-emerald-600">0</span>
+                        <span id="result-total" class="text-base font-bold text-slate-400">/ 10</span>
+                    </div>
+                </div>
+                <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200/80">
+                    <span class="block text-xs font-bold uppercase tracking-wider text-slate-400">Tempo Total</span>
+                    <div class="mt-1">
+                        <span id="result-time" class="font-mono-timer text-2xl sm:text-3xl font-black text-indigo-600">00:00.0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Botões de Ação Rápida (Competição em Grupo) -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-5">
+                <button id="btn-next-player" type="button" class="py-3.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-md shadow-indigo-600/20 transition flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-user-plus"></i> Próximo Participante
+                </button>
+                <button id="btn-change-theme" type="button" class="py-3.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm transition flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-house"></i> Início / Trocar Tema
+                </button>
+            </div>
+        </div>
+
+        <!-- Gabarito / Correção Passo a Passo -->
+        <div id="result-review-container" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <h3 class="text-base font-extrabold text-slate-900 mb-3 flex items-center gap-2">
+                <i class="fa-solid fa-list-check text-indigo-600"></i>
+                <span>Conferência da Ordem</span>
+            </h3>
+            <div id="result-review-list" class="space-y-2.5">
+                <!-- Itens verdes/vermelhos renderizados via JS -->
+            </div>
+        </div>
+
+        <!-- Placar Geral (Ranking LocalStorage) -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div>
+                    <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                        <i class="fa-solid fa-trophy text-amber-500"></i>
+                        <span>Ranking de Participantes</span>
+                    </h3>
+                    <p class="text-xs text-slate-500">Critério: Mais acertos e menor tempo</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <select id="ranking-filter-theme" class="text-xs font-semibold bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none">
+                        <option value="CURRENT">Desafio Atual</option>
+                        <option value="ALL">Todos os Temas</option>
+                    </select>
+                    <button id="btn-clear-ranking" type="button" title="Limpar Ranking" class="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center transition">
+                        <i class="fa-solid fa-trash-can text-xs"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div id="ranking-list" class="space-y-2">
+                <!-- Lista ordenada renderizada via JS -->
+            </div>
+        </div>
+    </section>
+
+    <!-- =====================================================================
+         LÓGICA JAVASCRIPT COMPLETA
+         ===================================================================== -->
+    <script>
+        /**
+         * BANCO DE TEMAS PRONTOS
+         * O primeiro tema contém exatamente os 10 encontros/temas na ordem cronológica solicitada (1º ao 10º).
+         */
+        const PRESET_THEMES = [
+            {
+                id: 'encontros-bem-estar',
+                title: 'PVV',
+                icon: 'fa-heart-pulse',
+                color: 'indigo',
+                description: 'Sequência completa dos 10 encontros temáticos do ciclo PVV.',
+                items: [
+                    'Saudade: encontros e despedidas',
+                    'Comunicação não violenta',
+                    'Inteligência emocional',
+                    'Os desafios da saúde mental na atualidade',
+                    'Nutrição e saúde: escolhas que promovem qualidade de vida',
+                    'Entre a longevidade e a finitude: o que dá sentido à vida?',
+                    'Setembro Amarelo',
+                    'Orçamento doméstico e investimentos',
+                    'O lugar do trabalho em nossas vidas',
+                    'Confraternização'
+                ]
+            },
+            {
+                id: 'ciclo-agua',
+                title: 'Ciclo da Água',
+                icon: 'fa-droplet',
+                color: 'sky',
+                description: 'Etapas naturais da movimentação da água na Terra.',
+                items: [
+                    'Evaporação dos oceanos e rios pelo calor do Sol',
+                    'Condensação do vapor e formação das nuvens',
+                    'Precipitação em forma de chuva, neve ou granizo',
+                    'Infiltração no solo e abastecimento dos lençóis freáticos',
+                    'Escoamento superficial de volta para rios e oceanos'
+                ]
+            },
+            {
+                id: 'gestao-projetos',
+                title: 'Ciclo de um Projeto',
+                icon: 'fa-diagram-project',
+                color: 'emerald',
+                description: 'Fases clássicas do planejamento até a entrega.',
+                items: [
+                    'Iniciação e definição do objetivo',
+                    'Planejamento de escopo, prazos e recursos',
+                    'Execução das tarefas pela equipe',
+                    'Monitoramento e controle de qualidade',
+                    'Encerramento e entrega final'
+                ]
+            }
+        ];
+
+        // Estado global da aplicação
+        const state = {
+            selectedThemeId: 'encontros-bem-estar',
+            customTitle: '',
+            customItems: ['', '', '', ''],
+            configMode: 'presets', // 'presets' | 'custom'
+            playerName: '',
+            activeChallenge: null, // { id, title, correctItems: [] }
+            poolItems: [],         // [{ id, text }]
+            slots: [],             // Array com tamanho N contendo { id, text } ou null
+            selectedCardId: null,  // Para interação por toque/clique rápido
+            timerInterval: null,
+            startTime: 0,
+            elapsedMs: 0,
+            ranking: []
+        };
+
+        // Chave do LocalStorage
+        const STORAGE_KEY_RANKING = 'chrono_sort_ranking_v2';
+
+        // Referências rápidas do DOM
+        const $ = (id) => document.getElementById(id);
+
+        /**
+         * INICIALIZAÇÃO
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            loadRankingFromStorage();
+            initCustomInputs();
+            renderThemesGrid();
+            updateStartScreenUI();
+            bindEvents();
+        });
+
+        /**
+         * SISTEMA DE NOTIFICAÇÕES (TOAST) E MODAL DE CONFIRMAÇÃO
+         */
+        function showToast(message, type = 'info') {
+            const container = $('toast-container');
+            const toast = document.createElement('div');
+            const styles = {
+                info: 'bg-slate-900 text-white border-slate-700',
+                success: 'bg-emerald-600 text-white border-emerald-500',
+                warning: 'bg-amber-500 text-white border-amber-400',
+                error: 'bg-rose-600 text-white border-rose-500'
+            };
+            const icons = {
+                info: 'fa-circle-info',
+                success: 'fa-circle-check',
+                warning: 'fa-triangle-exclamation',
+                error: 'fa-circle-xmark'
+            };
+
+            toast.className = `${styles[type] || styles.info} px-4 py-3 rounded-xl shadow-lg border text-xs sm:text-sm font-semibold flex items-center gap-2.5 pointer-events-auto transition-all duration-300 transform -translate-y-2 opacity-0`;
+            toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info}"></i><span>${escapeHtml(message)}</span>`;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('-translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('-translate-y-2', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        function showConfirmModal(title, message, onConfirm) {
+            $('confirm-title').textContent = title;
+            $('confirm-message').textContent = message;
+            const modal = $('confirm-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            const cleanup = () => {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+                $('confirm-ok-btn').onclick = null;
+                $('confirm-cancel-btn').onclick = null;
+            };
+
+            $('confirm-cancel-btn').onclick = cleanup;
+            $('confirm-ok-btn').onclick = () => {
+                cleanup();
+                if (typeof onConfirm === 'function') onConfirm();
+            };
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        /**
+         * NAVEGAÇÃO ENTRE TELAS
+         */
+        function switchScreen(screenName) {
+            ['screen-start', 'screen-game', 'screen-result'].forEach(id => {
+                const el = $(id);
+                el.classList.add('hidden');
+                el.classList.remove('flex');
+            });
+            const target = $(`screen-${screenName}`);
+            target.classList.remove('hidden');
+            target.classList.add('flex');
+            window.scrollTo(0, 0);
+        }
+
+        /**
+         * CONFIGURAÇÃO DO DESAFIO E TEMAS
+         */
+        function getCurrentChallengeDefinition() {
+            if (state.configMode === 'custom') {
+                const validItems = state.customItems.map(s => s.trim()).filter(Boolean);
+                if (validItems.length >= 4) {
+                    return {
+                        id: 'custom-' + (state.customTitle.trim() || 'personalizado').toLowerCase().replace(/\s+/g, '-'),
+                        title: state.customTitle.trim() || 'Desafio Personalizado',
+                        correctItems: validItems
+                    };
+                }
+            }
+            const theme = PRESET_THEMES.find(t => t.id === state.selectedThemeId) || PRESET_THEMES[0];
+            return {
+                id: theme.id,
+                title: theme.title,
+                correctItems: [...theme.items]
+            };
+        }
+
+        function updateStartScreenUI() {
+            const challenge = getCurrentChallengeDefinition();
+            $('start-active-theme-label').textContent = `Desafio: ${challenge.title} (${challenge.correctItems.length} itens)`;
+
+            const badge = $('start-ranking-badge');
+            const btnRank = $('btn-open-ranking-modal');
+            if (state.ranking.length > 0) {
+                badge.textContent = state.ranking.length;
+                btnRank.classList.remove('hidden');
+            } else {
+                btnRank.classList.add('hidden');
+            }
+        }
+
+        function renderThemesGrid() {
+            const grid = $('themes-grid');
+            grid.innerHTML = PRESET_THEMES.map(theme => {
+                const isSelected = state.configMode === 'presets' && state.selectedThemeId === theme.id;
+                return `
+                    <button type="button" data-theme-id="${theme.id}"
+                        class="theme-option-btn text-left p-3.5 rounded-xl border-2 transition flex flex-col justify-between ${
+                            isSelected
+                                ? 'border-indigo-600 bg-indigo-50/70 shadow-sm'
+                                : 'border-slate-200 bg-white hover:border-slate-300'
+                        }">
+                        <div>
+                            <div class="flex items-center justify-between mb-1.5">
+                                <span class="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center text-xs">
+                                    <i class="fa-solid ${theme.icon}"></i>
+                                </span>
+                                <span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'}">
+                                    ${theme.items.length} itens
+                                </span>
+                            </div>
+                            <h4 class="font-extrabold text-sm text-slate-900">${escapeHtml(theme.title)}</h4>
+                            <p class="text-xs text-slate-500 mt-0.5 line-clamp-2">${escapeHtml(theme.description)}</p>
+                        </div>
+                    </button>
+                `;
+            }).join('');
+
+            grid.querySelectorAll('.theme-option-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.configMode = 'presets';
+                    state.selectedThemeId = btn.dataset.themeId;
+                    renderThemesGrid();
+                });
+            });
+        }
+
+        function initCustomInputs() {
+            renderCustomSteps();
+        }
+
+        function renderCustomSteps() {
+            const container = $('custom-steps-list');
+            $('custom-count-badge').textContent = `${state.customItems.length} itens`;
+            $('btn-add-step').disabled = state.customItems.length >= 10;
+            $('btn-add-step').classList.toggle('opacity-50', state.customItems.length >= 10);
+
+            container.innerHTML = state.customItems.map((val, idx) => `
+                <div class="flex items-center gap-2">
+                    <span class="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0">
+                        ${idx + 1}º
+                    </span>
+                    <input type="text" data-step-idx="${idx}" value="${escapeHtml(val)}" placeholder="Etapa ${idx + 1} na ordem certa..." maxlength="75"
+                        class="custom-step-input flex-1 px-3 py-2 rounded-xl border border-slate-300 focus:border-indigo-600 outline-none text-xs sm:text-sm">
+                    ${state.customItems.length > 4 ? `
+                        <button type="button" data-remove-idx="${idx}" class="remove-step-btn w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition">
+                            <i class="fa-solid fa-trash-can text-xs"></i>
+                        </button>
+                    ` : ''}
+                </div>
+            `).join('');
+
+            container.querySelectorAll('.custom-step-input').forEach(inp => {
+                inp.addEventListener('input', (e) => {
+                    state.customItems[Number(e.target.dataset.stepIdx)] = e.target.value;
+                });
+            });
+
+            container.querySelectorAll('.remove-step-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const idx = Number(btn.dataset.removeIdx);
+                    state.customItems.splice(idx, 1);
+                    renderCustomSteps();
+                });
+            });
+        }
+
+        /**
+         * EMBARALHAMENTO (FISHER-YATES GARANTINDO QUE NÃO FIQUE 100% IGUAL À RESPOSTA)
+         */
+        function shuffleArray(items) {
+            const arr = [...items];
+            if (arr.length <= 1) return arr;
+
+            let attempts = 0;
+            do {
+                for (let i = arr.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [arr[i], arr[j]] = [arr[j], arr[i]];
+                }
+                attempts++;
+            } while (attempts < 10 && arr.every((item, idx) => item.text === items[idx].text));
+
+            return arr;
+        }
+
+        /**
+         * INÍCIO DA PARTIDA
+         */
+        function startGameSession() {
+            const nameInput = $('player-name').value.trim();
+            if (!nameInput) {
+                showToast('Por favor, digite seu nome para começar!', 'warning');
+                $('player-name').focus();
+                return;
+            }
+
+            state.playerName = nameInput;
+            state.activeChallenge = getCurrentChallengeDefinition();
+
+            const cards = state.activeChallenge.correctItems.map((text, index) => ({
+                id: `card-${index}-${Date.now()}`,
+                text
+            }));
+
+            state.poolItems = shuffleArray(cards);
+            state.slots = new Array(cards.length).fill(null);
+            state.selectedCardId = null;
+
+            $('game-player-badge').textContent = state.playerName;
+            $('game-theme-title').textContent = state.activeChallenge.title;
+
+            renderGameBoard();
+            switchScreen('game');
+            startTimer();
+        }
+
+        /**
+         * CRONÔMETRO DE PRECISÃO
+         */
+        function formatTime(ms) {
+            const totalTenths = Math.floor(ms / 100);
+            const tenths = totalTenths % 10;
+            const totalSeconds = Math.floor(totalTenths / 10);
+            const seconds = totalSeconds % 60;
+            const minutes = Math.floor(totalSeconds / 60);
+            return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${tenths}`;
+        }
+
+        function startTimer() {
+            stopTimer();
+            state.startTime = performance.now();
+            state.elapsedMs = 0;
+            $('game-timer').textContent = '00:00.0';
+
+            state.timerInterval = setInterval(() => {
+                state.elapsedMs = performance.now() - state.startTime;
+                $('game-timer').textContent = formatTime(state.elapsedMs);
+            }, 100);
+        }
+
+        function stopTimer() {
+            if (state.timerInterval) {
+                clearInterval(state.timerInterval);
+                state.timerInterval = null;
+            }
+        }
+
+        /**
+         * RENDERIZAÇÃO DO TABULEIRO (10 ITENS LADO A LADO SEM ROLAGEM)
+         */
+        function renderGameBoard() {
+            const total = state.slots.length;
+            const filledCount = state.slots.filter(Boolean).length;
+
+            $('pool-remaining-badge').textContent = state.poolItems.length;
+
+            // Atualiza botão de finalizar
+            const btnFinish = $('btn-finish-game');
+            const btnText = $('btn-finish-text');
+            if (filledCount === total) {
+                btnFinish.className = 'w-full py-2.5 sm:py-3.5 px-5 rounded-xl sm:rounded-2xl font-black text-xs sm:text-base tracking-wide transition flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-lg shadow-emerald-600/25 active:scale-[0.99]';
+                btnText.textContent = `FINALIZAR E VER RESULTADO (${filledCount}/${total})`;
+            } else {
+                btnFinish.className = 'w-full py-2.5 sm:py-3.5 px-5 rounded-xl sm:rounded-2xl font-black text-xs sm:text-base tracking-wide transition flex items-center justify-center gap-2 bg-slate-200 text-slate-600 hover:bg-slate-300';
+                btnText.textContent = `ORGANIZE TODOS OS ITENS (${filledCount}/${total})`;
+            }
+
+            // Renderiza coluna esquerda (Embaralhados)
+            const poolEl = $('shuffled-pool');
+            poolEl.innerHTML = '';
+            for (let i = 0; i < total; i++) {
+                const card = state.poolItems[i];
+                if (card) {
+                    const isSelected = state.selectedCardId === card.id;
+                    const cardDiv = document.createElement('div');
+                    cardDiv.className = `draggable-card flex-1 min-h-0 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg sm:rounded-xl border-2 bg-white border-slate-200 shadow-xs flex items-center gap-1.5 cursor-grab ${isSelected ? 'card-selected' : 'hover:border-indigo-300'}`;
+                    cardDiv.dataset.cardId = card.id;
+                    cardDiv.dataset.originType = 'pool';
+                    cardDiv.innerHTML = `
+                        <i class="fa-solid fa-grip-vertical text-slate-300 text-[10px] sm:text-xs shrink-0"></i>
+                        <span class="text-[10px] sm:text-xs font-bold text-slate-800 leading-tight line-clamp-2">${escapeHtml(card.text)}</span>
+                    `;
+                    attachCardInteraction(cardDiv, card.id);
+                    poolEl.appendChild(cardDiv);
+                } else {
+                    const placeholder = document.createElement('div');
+                    placeholder.className = 'flex-1 min-h-0 rounded-lg sm:rounded-xl border border-dashed border-slate-100 bg-slate-50/40';
+                    poolEl.appendChild(placeholder);
+                }
+            }
+
+            // Renderiza coluna direita (Ordem Cronológica 1º ao Nº)
+            const slotsEl = $('timeline-slots');
+            slotsEl.innerHTML = '';
+            for (let i = 0; i < total; i++) {
+                const slotCard = state.slots[i];
+                const slotRow = document.createElement('div');
+                slotRow.dataset.dropType = 'slot';
+                slotRow.dataset.slotIndex = i;
+                slotRow.className = `drop-slot flex-1 min-h-0 rounded-lg sm:rounded-xl border-2 transition flex items-center gap-1.5 px-1.5 py-0.5 sm:px-2 sm:py-1 ${
+                    slotCard
+                        ? 'border-indigo-300 bg-indigo-50/40'
+                        : 'border-dashed border-slate-200 bg-slate-50/70 hover:border-indigo-300'
+                }`;
+
+                const numBadge = `<span class="w-5 h-5 sm:w-6 sm:h-6 rounded-md font-extrabold text-[10px] sm:text-xs flex items-center justify-center shrink-0 ${
+                    slotCard ? 'bg-indigo-600 text-white' : 'bg-slate-200/80 text-slate-500'
+                }">${i + 1}º</span>`;
+
+                if (slotCard) {
+                    const isSelected = state.selectedCardId === slotCard.id;
+                    slotRow.innerHTML = `
+                        ${numBadge}
+                        <div data-card-id="${slotCard.id}" data-origin-type="slot" data-origin-slot="${i}"
+                            class="draggable-card flex-1 min-w-0 h-full px-1.5 sm:px-2 rounded-md bg-white border ${isSelected ? 'card-selected' : 'border-indigo-200'} shadow-2xs flex items-center justify-between gap-1 cursor-grab">
+                            <span class="text-[10px] sm:text-xs font-bold text-slate-900 leading-tight line-clamp-2">${escapeHtml(slotCard.text)}</span>
+                            <button type="button" data-return-slot="${i}" title="Devolver" class="return-card-btn text-slate-400 hover:text-rose-600 px-1 shrink-0">
+                                <i class="fa-solid fa-xmark text-[10px] sm:text-xs"></i>
+                            </button>
+                        </div>
+                    `;
+                    const innerCard = slotRow.querySelector('.draggable-card');
+                    attachCardInteraction(innerCard, slotCard.id);
+
+                    const returnBtn = slotRow.querySelector('.return-card-btn');
+                    returnBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+                    returnBtn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        moveCardToPool(slotCard.id);
+                    });
+                } else {
+                    slotRow.innerHTML = `
+                        ${numBadge}
+                        <span class="text-[10px] sm:text-xs font-medium text-slate-400 truncate select-none">Solte o ${i + 1}º item</span>
+                    `;
+                    // Permite toque rápido em slot vazio se houver cartão selecionado
+                    slotRow.addEventListener('click', () => {
+                        if (state.selectedCardId) {
+                            moveCardToSlot(state.selectedCardId, i);
+                            state.selectedCardId = null;
+                            renderGameBoard();
+                        }
+                    });
+                }
+
+                slotsEl.appendChild(slotRow);
+            }
+        }
+
+        /**
+         * MOVIMENTAÇÃO DE CARTÕES ENTRE POOL E SLOTS
+         */
+        function findCardLocation(cardId) {
+            const poolIdx = state.poolItems.findIndex(c => c.id === cardId);
+            if (poolIdx !== -1) return { area: 'pool', index: poolIdx, card: state.poolItems[poolIdx] };
+
+            const slotIdx = state.slots.findIndex(c => c && c.id === cardId);
+            if (slotIdx !== -1) return { area: 'slot', index: slotIdx, card: state.slots[slotIdx] };
+
+            return null;
+        }
+
+        function moveCardToSlot(cardId, targetSlotIdx) {
+            const origin = findCardLocation(cardId);
+            if (!origin) return;
+
+            const existingTargetCard = state.slots[targetSlotIdx];
+
+            if (origin.area === 'pool') {
+                state.poolItems.splice(origin.index, 1);
+                state.slots[targetSlotIdx] = origin.card;
+                if (existingTargetCard) {
+                    state.poolItems.push(existingTargetCard);
+                }
+            } else if (origin.area === 'slot') {
+                if (origin.index === targetSlotIdx) return;
+                // Troca os dois slots de lugar
+                state.slots[targetSlotIdx] = origin.card;
+                state.slots[origin.index] = existingTargetCard || null;
+            }
+        }
+
+        function moveCardToPool(cardId) {
+            const origin = findCardLocation(cardId);
+            if (!origin || origin.area === 'pool') return;
+
+            state.slots[origin.index] = null;
+            state.poolItems.push(origin.card);
+            if (state.selectedCardId === cardId) state.selectedCardId = null;
+            renderGameBoard();
+        }
+
+        /**
+         * SISTEMA DE DRAG & DROP HÍBRIDO (POINTER EVENTS PARA TOUCH + MOUSE) E TOQUE RÁPIDO
+         */
+        function attachCardInteraction(element, cardId) {
+            element.addEventListener('pointerdown', (e) => {
+                if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+                const startX = e.clientX;
+                const startY = e.clientY;
+                let isDragging = false;
+                let ghostEl = null;
+                let activeDropZone = null;
+
+                const rect = element.getBoundingClientRect();
+                const offsetX = startX - rect.left;
+                const offsetY = startY - rect.top;
+
+                const onPointerMove = (moveEvent) => {
+                    const dx = moveEvent.clientX - startX;
+                    const dy = moveEvent.clientY - startY;
+
+                    if (!isDragging && Math.hypot(dx, dy) > 6) {
+                        isDragging = true;
+                        state.selectedCardId = null;
+
+                        ghostEl = element.cloneNode(true);
+                        ghostEl.classList.add('drag-ghost');
+                        ghostEl.style.width = `${rect.width}px`;
+                        ghostEl.style.height = `${rect.height}px`;
+                        document.body.appendChild(ghostEl);
+                        element.style.opacity = '0.35';
+                    }
+
+                    if (isDragging && ghostEl) {
+                        ghostEl.style.left = `${moveEvent.clientX - offsetX}px`;
+                        ghostEl.style.top = `${moveEvent.clientY - offsetY}px`;
+
+                        // Detecta zona de soltura sob o dedo/cursor
+                        const elemBelow = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY);
+                        const dropTarget = elemBelow ? elemBelow.closest('[data-drop-type]') : null;
+
+                        if (activeDropZone && activeDropZone !== dropTarget) {
+                            activeDropZone.classList.remove('drop-zone-active');
+                        }
+                        if (dropTarget) {
+                            dropTarget.classList.add('drop-zone-active');
+                        }
+                        activeDropZone = dropTarget;
+                    }
+                };
+
+                const onPointerUp = (upEvent) => {
+                    window.removeEventListener('pointermove', onPointerMove);
+                    window.removeEventListener('pointerup', onPointerUp);
+                    window.removeEventListener('pointercancel', onPointerUp);
+
+                    if (activeDropZone) {
+                        activeDropZone.classList.remove('drop-zone-active');
+                    }
+
+                    if (ghostEl) {
+                        ghostEl.remove();
+                        element.style.opacity = '1';
+                    }
+
+                    if (isDragging) {
+                        const elemBelow = document.elementFromPoint(upEvent.clientX, upEvent.clientY);
+                        const dropTarget = elemBelow ? elemBelow.closest('[data-drop-type]') : null;
+
+                        if (dropTarget) {
+                            const type = dropTarget.dataset.dropType;
+                            if (type === 'slot') {
+                                const targetIdx = Number(dropTarget.dataset.slotIndex);
+                                moveCardToSlot(cardId, targetIdx);
+                            } else if (type === 'pool') {
+                                moveCardToPool(cardId);
+                            }
+                        }
+                        renderGameBoard();
+                    } else {
+                        // Foi um toque/clique curto (sem arrastar) -> Seleciona ou troca
+                        handleCardTap(cardId);
+                    }
+                };
+
+                window.addEventListener('pointermove', onPointerMove);
+                window.addEventListener('pointerup', onPointerUp);
+                window.addEventListener('pointercancel', onPointerUp);
+            });
+        }
+
+        function handleCardTap(cardId) {
+            if (!state.selectedCardId) {
+                state.selectedCardId = cardId;
+                renderGameBoard();
+                return;
+            }
+
+            if (state.selectedCardId === cardId) {
+                state.selectedCardId = null;
+                renderGameBoard();
+                return;
+            }
+
+            // Se já havia um cartão selecionado e tocou em um cartão que está num slot, coloca lá
+            const targetLoc = findCardLocation(cardId);
+            if (targetLoc && targetLoc.area === 'slot') {
+                moveCardToSlot(state.selectedCardId, targetLoc.index);
+                state.selectedCardId = null;
+            } else {
+                state.selectedCardId = cardId;
+            }
+            renderGameBoard();
+        }
+
+        /**
+         * FINALIZAÇÃO E CÁLCULO DE RESULTADO
+         */
+        function finishGame() {
+            const total = state.slots.length;
+            const filledCount = state.slots.filter(Boolean).length;
+
+            if (filledCount < total) {
+                showToast(`Ainda faltam ${total - filledCount} retângulo(s) para organizar!`, 'warning');
+                return;
+            }
+
+            stopTimer();
+            const finalTimeMs = Math.max(100, Math.round(state.elapsedMs));
+            const correctList = state.activeChallenge.correctItems;
+
+            let hits = 0;
+            const reviewData = state.slots.map((card, idx) => {
+                const expectedText = correctList[idx];
+                const isCorrect = card.text === expectedText;
+                if (isCorrect) hits++;
+                const realPosition = correctList.indexOf(card.text) + 1;
+                return {
+                    position: idx + 1,
+                    userText: card.text,
+                    expectedText,
+                    isCorrect,
+                    realPosition
+                };
+            });
+
+            // Salva no ranking
+            const record = {
+                id: Date.now().toString(),
+                playerName: state.playerName,
+                themeId: state.activeChallenge.id,
+                themeTitle: state.activeChallenge.title,
+                hits,
+                total,
+                timeMs: finalTimeMs,
+                date: new Date().toISOString()
+            };
+
+            state.ranking.push(record);
+            saveRankingToStorage();
+            updateStartScreenUI();
+
+            renderResultScreen(record, reviewData);
+            switchScreen('result');
+        }
+
+        function renderResultScreen(record, reviewData) {
+            $('result-review-container').classList.remove('hidden');
+            $('result-summary-card').classList.remove('hidden');
+
+            $('result-score').textContent = record.hits;
+            $('result-total').textContent = `/ ${record.total}`;
+            $('result-time').textContent = formatTime(record.timeMs);
+
+            const pct = record.hits / record.total;
+            const iconBox = $('result-badge-icon');
+            if (pct === 1) {
+                iconBox.className = 'inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-emerald-100 text-emerald-600 text-3xl mb-3 shadow-sm';
+                iconBox.innerHTML = '<i class="fa-solid fa-crown"></i>';
+                $('result-headline').textContent = `Perfeito, ${record.playerName}!`;
+                $('result-subheadline').textContent = 'Você acertou 100% da sequência cronológica!';
+            } else if (pct >= 0.7) {
+                iconBox.className = 'inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-indigo-100 text-indigo-600 text-3xl mb-3 shadow-sm';
+                iconBox.innerHTML = '<i class="fa-solid fa-medal"></i>';
+                $('result-headline').textContent = `Muito bem, ${record.playerName}!`;
+                $('result-subheadline').textContent = 'Ótimo desempenho na organização.';
+            } else {
+                iconBox.className = 'inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-amber-100 text-amber-600 text-3xl mb-3 shadow-sm';
+                iconBox.innerHTML = '<i class="fa-solid fa-flag-checkered"></i>';
+                $('result-headline').textContent = `Concluído, ${record.playerName}!`;
+                $('result-subheadline').textContent = 'Confira abaixo a ordem correta de cada etapa.';
+            }
+
+            // Renderiza gabarito passo a passo
+            $('result-review-list').innerHTML = reviewData.map(item => `
+                <div class="p-3 rounded-xl border ${item.isCorrect ? 'bg-emerald-50/70 border-emerald-200' : 'bg-rose-50/70 border-rose-200'} flex items-start gap-3">
+                    <span class="w-7 h-7 rounded-lg font-extrabold text-xs flex items-center justify-center shrink-0 mt-0.5 ${
+                        item.isCorrect ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
+                    }">
+                        ${item.position}º
+                    </span>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center justify-between gap-2">
+                            <p class="text-xs sm:text-sm font-bold ${item.isCorrect ? 'text-emerald-950' : 'text-rose-950'}">
+                                ${escapeHtml(item.userText)}
+                            </p>
+                            <i class="fa-solid ${item.isCorrect ? 'fa-circle-check text-emerald-600' : 'fa-circle-xmark text-rose-600'} shrink-0"></i>
+                        </div>
+                        ${!item.isCorrect ? `
+                            <p class="text-[11px] font-semibold text-rose-700 mt-1">
+                                Posição correta deste item: <strong>${item.realPosition}º</strong> • Esperado aqui: <em>${escapeHtml(item.expectedText)}</em>
+                            </p>
+                        ` : ''}
+                    </div>
+                </div>
+            `).join('');
+
+            renderRankingList(record.id);
+        }
+
+        /**
+         * RANKING (LOCALSTORAGE)
+         */
+        function loadRankingFromStorage() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY_RANKING);
+                state.ranking = raw ? JSON.parse(raw) : [];
+            } catch (e) {
+                state.ranking = [];
+            }
+        }
+
+        function saveRankingToStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY_RANKING, JSON.stringify(state.ranking));
+            } catch (e) {
+                console.warn('Não foi possível salvar no localStorage', e);
+            }
+        }
+
+        function renderRankingList(highlightRecordId = null) {
+            const filter = $('ranking-filter-theme').value;
+            const currentChallengeId = state.activeChallenge ? state.activeChallenge.id : getCurrentChallengeDefinition().id;
+
+            let filtered = [...state.ranking];
+            if (filter === 'CURRENT') {
+                filtered = filtered.filter(r => r.themeId === currentChallengeId);
+            }
+
+            // Critério de classificação: 1º Maior número de acertos | 2º Menor tempo
+            filtered.sort((a, b) => {
+                if (b.hits !== a.hits) return b.hits - a.hits;
+                return a.timeMs - b.timeMs;
+            });
+
+            const listEl = $('ranking-list');
+            if (filtered.length === 0) {
+                listEl.innerHTML = `<p class="text-center text-xs text-slate-400 py-6">Nenhum participante registrado neste filtro ainda.</p>`;
+                return;
+            }
+
+            listEl.innerHTML = filtered.map((entry, idx) => {
+                const isCurrent = entry.id === highlightRecordId;
+                const medalColors = [
+                    'bg-amber-400 text-amber-950',
+                    'bg-slate-300 text-slate-800',
+                    'bg-amber-600 text-white'
+                ];
+                const rankBadgeClass = idx < 3 ? medalColors[idx] : 'bg-slate-100 text-slate-600';
+
+                return `
+                    <div class="p-3 rounded-xl border ${isCurrent ? 'border-indigo-500 bg-indigo-50/60 ring-2 ring-indigo-500/20' : 'border-slate-200 bg-slate-50/50'} flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <span class="w-7 h-7 rounded-lg font-black text-xs flex items-center justify-center shrink-0 ${rankBadgeClass}">
+                                ${idx + 1}º
+                            </span>
+                            <div class="min-w-0">
+                                <p class="text-sm font-extrabold text-slate-900 truncate">
+                                    ${escapeHtml(entry.playerName)}
+                                    ${isCurrent ? '<span class="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-600 text-white">VOCÊ</span>' : ''}
+                                </p>
+                                <p class="text-[11px] text-slate-500 truncate">${escapeHtml(entry.themeTitle)}</p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-3 shrink-0 text-right">
+                            <div>
+                                <span class="block text-xs font-black text-emerald-600">${entry.hits}/${entry.total}</span>
+                                <span class="block text-[10px] font-semibold text-slate-400">acertos</span>
+                            </div>
+                            <div class="bg-white px-2.5 py-1 rounded-lg border border-slate-200">
+                                <span class="font-mono-timer text-xs font-bold text-indigo-600">${formatTime(entry.timeMs)}</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        /**
+         * EVENT LISTENERS GERAIS
+         */
+        function bindEvents() {
+            // Formulário inicial -> Pula direto para a tela do jogo
+            $('start-form').addEventListener('submit', (e) => {
+                e.preventDefault();
+                startGameSession();
+            });
+
+            // Modal de configuração do organizador
+            $('btn-open-config').addEventListener('click', () => {
+                $('config-modal').classList.remove('hidden');
+                $('config-modal').classList.add('flex');
+            });
+
+            $('btn-close-config').addEventListener('click', () => {
+                $('config-modal').classList.add('hidden');
+                $('config-modal').classList.remove('flex');
+            });
+
+            $('tab-presets').addEventListener('click', () => {
+                state.configMode = 'presets';
+                $('tab-presets').className = 'flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 bg-white text-indigo-600 shadow-sm';
+                $('tab-custom').className = 'flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 text-slate-600 hover:text-slate-900';
+                $('panel-presets').classList.remove('hidden');
+                $('panel-custom').classList.add('hidden');
+                renderThemesGrid();
+            });
+
+            $('tab-custom').addEventListener('click', () => {
+                state.configMode = 'custom';
+                $('tab-custom').className = 'flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 bg-white text-indigo-600 shadow-sm';
+                $('tab-presets').className = 'flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 text-slate-600 hover:text-slate-900';
+                $('panel-custom').classList.remove('hidden');
+                $('panel-presets').classList.add('hidden');
+            });
+
+            $('custom-title').addEventListener('input', (e) => {
+                state.customTitle = e.target.value;
+            });
+
+            $('btn-add-step').addEventListener('click', () => {
+                if (state.customItems.length < 10) {
+                    state.customItems.push('');
+                    renderCustomSteps();
+                }
+            });
+
+            $('btn-save-config').addEventListener('click', () => {
+                if (state.configMode === 'custom') {
+                    const valid = state.customItems.map(s => s.trim()).filter(Boolean);
+                    if (valid.length < 4) {
+                        showToast('Preencha pelo menos 4 retângulos na ordem correta.', 'warning');
+                        return;
+                    }
+                }
+                updateStartScreenUI();
+                $('config-modal').classList.add('hidden');
+                $('config-modal').classList.remove('flex');
+                showToast('Desafio atualizado!', 'success');
+            });
+
+            // Botão de ver ranking direto da tela inicial
+            $('btn-open-ranking-modal').addEventListener('click', () => {
+                $('result-summary-card').classList.add('hidden');
+                $('result-review-container').classList.add('hidden');
+                renderRankingList();
+                switchScreen('result');
+            });
+
+            // Controles da Tela de Jogo
+            $('btn-quit-game').addEventListener('click', () => {
+                showConfirmModal('Abandonar partida?', 'Seu progresso e tempo atual serão perdidos.', () => {
+                    stopTimer();
+                    switchScreen('start');
+                });
+            });
+
+            $('btn-reset-board').addEventListener('click', () => {
+                const cards = state.activeChallenge.correctItems.map((text, index) => ({
+                    id: `card-${index}-${Date.now()}`,
+                    text
+                }));
+                state.poolItems = shuffleArray(cards);
+                state.slots = new Array(cards.length).fill(null);
+                state.selectedCardId = null;
+                renderGameBoard();
+                showToast('Tabuleiro reiniciado!', 'info');
+            });
+
+            $('btn-finish-game').addEventListener('click', finishGame);
+
+            // Controles da Tela de Resultado
+            $('btn-next-player').addEventListener('click', () => {
+                $('player-name').value = '';
+                switchScreen('start');
+                setTimeout(() => $('player-name').focus(), 100);
+            });
+
+            $('btn-change-theme').addEventListener('click', () => {
+                $('player-name').value = '';
+                switchScreen('start');
+            });
+
+            $('ranking-filter-theme').addEventListener('change', () => {
+                renderRankingList();
+            });
+
+            $('btn-clear-ranking').addEventListener('click', () => {
+                showConfirmModal('Limpar Ranking?', 'Todos os resultados salvos neste aparelho serão apagados.', () => {
+                    state.ranking = [];
+                    saveRankingToStorage();
+                    updateStartScreenUI();
+                    renderRankingList();
+                    showToast('Ranking apagado.', 'info');
+                });
+            });
+        }
+    </script>
+</body>
+</html>
