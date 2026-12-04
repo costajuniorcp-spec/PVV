@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Administração do Ranking PVV</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>body{font-family:Inter,system-ui,sans-serif} .mono{font-variant-numeric:tabular-nums}</style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen">
+<main class="max-w-6xl mx-auto p-4 sm:p-8">
+  <header class="flex flex-wrap items-center justify-between gap-3 mb-6"><div><p class="text-xs font-bold uppercase tracking-widest text-indigo-600">PVV · CAGEPA</p><h1 class="text-2xl sm:text-3xl font-black">Ranking de participantes</h1><p class="text-sm text-slate-500 mt-1">Acesso exclusivo da organização</p></div><button id="logout" class="hidden rounded-xl bg-white border px-4 py-2 text-sm font-bold">Sair</button></header>
+  <section id="login-card" class="bg-white rounded-2xl border shadow-sm p-6 max-w-md mx-auto mt-12">
+    <h2 class="font-extrabold text-lg mb-1">Acesso administrativo</h2><p class="text-sm text-slate-500 mb-5">Entre com o e-mail e a senha cadastrados no Supabase.</p>
+    <form id="login-form" class="space-y-3"><label class="block text-sm font-semibold">E-mail<input id="email" type="email" required autocomplete="username" class="mt-1 w-full border rounded-xl p-3"></label><label class="block text-sm font-semibold">Senha<input id="password" type="password" required autocomplete="current-password" class="mt-1 w-full border rounded-xl p-3"></label><button class="w-full rounded-xl bg-indigo-600 text-white font-bold p-3">Entrar</button></form>
+    <p id="login-error" class="text-sm text-rose-600 mt-3" role="alert"></p>
+  </section>
+  <section id="dashboard" class="hidden">
+    <div class="grid sm:grid-cols-3 gap-3 mb-5"><div class="bg-white rounded-2xl border p-4"><p class="text-xs text-slate-500 font-bold">PARTICIPAÇÕES</p><p id="total-count" class="text-3xl font-black mt-1">0</p></div><div class="bg-white rounded-2xl border p-4"><p class="text-xs text-slate-500 font-bold">MÉDIA DE ACERTOS</p><p id="average-score" class="text-3xl font-black mt-1">—</p></div><div class="bg-white rounded-2xl border p-4"><p class="text-xs text-slate-500 font-bold">TEMAS</p><p id="theme-count" class="text-3xl font-black mt-1">0</p></div></div>
+    <div class="bg-white rounded-2xl border shadow-sm p-4 sm:p-6">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4"><div><h2 class="font-extrabold text-lg">Classificação geral</h2><p class="text-xs text-slate-500">Ordenado por maior número de acertos e, em caso de empate, menor tempo.</p></div><div class="flex gap-2"><select id="theme-filter" class="border rounded-xl px-3 py-2 text-sm"><option value="all">Todos os temas</option></select><button id="refresh" class="bg-indigo-50 text-indigo-700 rounded-xl px-3 py-2 text-sm font-bold">Atualizar</button><button id="csv" class="bg-slate-900 text-white rounded-xl px-3 py-2 text-sm font-bold">Exportar CSV</button></div></div>
+      <p id="status" class="text-sm text-slate-500 mb-3"></p>
+      <div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead><tr class="border-b text-xs uppercase text-slate-500"><th class="p-3">Pos.</th><th class="p-3">Participante</th><th class="p-3">Tema</th><th class="p-3">Acertos</th><th class="p-3">Tempo</th><th class="p-3">Data</th></tr></thead><tbody id="rows"><tr><td colspan="6" class="p-6 text-center text-slate-400">Carregando...</td></tr></tbody></table></div>
+    </div>
+  </section>
+</main>
+<script>
+const SUPABASE_URL = 'https://bbgijezivjxerbeiaofc.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_oLQQvxXxLZk86r5EUOKLYA_uv648OQ1';
+const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+let allScores = [];
+const $ = id => document.getElementById(id);
+function timeFmt(ms) { const n=Math.max(0,Number(ms)||0); const m=Math.floor(n/60000); const s=Math.floor((n%60000)/1000); const d=Math.floor((n%1000)/100); return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}.${d}`; }
+function showLoggedIn() { $('login-card').classList.add('hidden'); $('dashboard').classList.remove('hidden'); $('logout').classList.remove('hidden'); }
+function showLoggedOut() { $('login-card').classList.remove('hidden'); $('dashboard').classList.add('hidden'); $('logout').classList.add('hidden'); }
+async function loadScores() {
+ $('status').textContent='Consultando resultados...';
+ const {data,error} = await client.from('pvv_scores').select('id,player_name,theme_id,theme_title,hits,total,time_ms,created_at').order('hits',{ascending:false}).order('time_ms',{ascending:true}).order('created_at',{ascending:true});
+ if(error) { $('status').textContent='Erro ao carregar: '+error.message; return; }
+ allScores=data||[];
+ const select=$('theme-filter'), old=select.value;
+ const themes=[...new Map(allScores.map(x=>[x.theme_id,x.theme_title])).entries()];
+ select.innerHTML='<option value="all">Todos os temas</option>'+themes.map(([id,title])=>`<option value="${escapeAttr(id)}">${escapeHtml(title)}</option>`).join('');
+ if([...select.options].some(o=>o.value===old)) select.value=old;
+ render();
+}
+function render() {
+ const filter=$('theme-filter').value;
+ const list=allScores.filter(x=>filter==='all'||x.theme_id===filter);
+ $('total-count').textContent=list.length;
+ $('theme-count').textContent=new Set(list.map(x=>x.theme_id)).size;
+ $('average-score').textContent=list.length?(list.reduce((a,x)=>a+(x.hits/x.total*100),0)/list.length).toFixed(1)+'%':'—';
+ $('rows').innerHTML=list.length?list.map((x,i)=>`<tr class="border-b last:border-0 hover:bg-slate-50"><td class="p-3 font-black">${i+1}º</td><td class="p-3 font-bold">${escapeHtml(x.player_name)}</td><td class="p-3">${escapeHtml(x.theme_title)}</td><td class="p-3 font-bold text-emerald-700">${x.hits}/${x.total}</td><td class="p-3 mono">${timeFmt(x.time_ms)}</td><td class="p-3 text-slate-500 whitespace-nowrap">${new Date(x.created_at).toLocaleString('pt-BR')}</td></tr>`).join(''):'<tr><td colspan="6" class="p-8 text-center text-slate-400">Nenhum resultado para este filtro.</td></tr>';
+ $('status').textContent=`Exibindo ${list.length} resultado(s).`;
+}
+function escapeHtml(v) { return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c])); }
+function escapeAttr(v) { return escapeHtml(v).replace(/`/g,'&#096;'); }
+$('login-form').addEventListener('submit',async e=>{e.preventDefault();$('login-error').textContent='Verificando acesso...';const {error}=await client.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(error){$('login-error').textContent='Não foi possível entrar. Confira e-mail e senha.';return;}$('login-error').textContent='';showLoggedIn();await loadScores();});
+$('logout').addEventListener('click',async()=>{await client.auth.signOut();showLoggedOut();});
+$('refresh').addEventListener('click',loadScores);
+$('theme-filter').addEventListener('change',render);
+$('csv').addEventListener('click',()=>{const f=$('theme-filter').value;const list=allScores.filter(x=>f==='all'||x.theme_id===f);const rows=[['Posição','Participante','Tema','Acertos','Total','Tempo (ms)','Data'],...list.map((x,i)=>[i+1,x.player_name,x.theme_title,x.hits,x.total,x.time_ms,x.created_at])];const csv='\uFEFF'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='ranking-pvv.csv';a.click();URL.revokeObjectURL(a.href);});
+(async()=>{const {data}=await client.auth.getSession();if(data.session){showLoggedIn();await loadScores();}})();
+</script>
+</body></html>
