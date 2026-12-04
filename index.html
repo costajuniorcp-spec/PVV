@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Jogo de Ordenar Cronologicamente</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts: Inter & JetBrains Mono para o cronômetro -->
@@ -109,11 +110,7 @@
     <main id="screen-start" class="flex-1 flex flex-col justify-center max-w-md w-full mx-auto p-5 sm:p-6 relative min-h-screen">
         <!-- Botão Discreto de Configuração do Organizador no Canto Superior -->
         <div class="absolute top-4 right-4 flex items-center gap-2">
-            <button id="btn-open-ranking-modal" type="button" title="Ver Ranking Atual" class="hidden w-10 h-10 rounded-full bg-white border border-slate-200 text-amber-500 hover:bg-amber-50 shadow-sm flex items-center justify-center transition relative">
-                <i class="fa-solid fa-trophy text-sm"></i>
-                <span id="start-ranking-badge" class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center">0</span>
-            </button>
-            <button id="btn-open-config" type="button" title="Configurar Desafio (Organizador)" class="w-10 h-10 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-indigo-600 hover:border-indigo-300 shadow-sm flex items-center justify-center transition">
+<button id="btn-open-config" type="button" title="Configurar Desafio (Organizador)" class="w-10 h-10 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-indigo-600 hover:border-indigo-300 shadow-sm flex items-center justify-center transition">
                 <i class="fa-solid fa-gear text-base"></i>
             </button>
         </div>
@@ -301,7 +298,7 @@
     </section>
 
     <!-- =====================================================================
-         TELA 3: RESULTADO DETALHADO E RANKING (PLACAR)
+         TELA 3: RESULTADO E CONFERÊNCIA
          ===================================================================== -->
     <section id="screen-result" class="hidden flex-1 flex flex-col max-w-3xl w-full mx-auto p-4 sm:p-6 space-y-5">
         <!-- Card Principal de Resumo -->
@@ -348,32 +345,6 @@
             </h3>
             <div id="result-review-list" class="space-y-2.5">
                 <!-- Itens verdes/vermelhos renderizados via JS -->
-            </div>
-        </div>
-
-        <!-- Placar Geral (Ranking LocalStorage) -->
-        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
-            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-                <div>
-                    <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                        <i class="fa-solid fa-trophy text-amber-500"></i>
-                        <span>Ranking de Participantes</span>
-                    </h3>
-                    <p class="text-xs text-slate-500">Critério: Mais acertos e menor tempo</p>
-                </div>
-                <div class="flex items-center gap-2">
-                    <select id="ranking-filter-theme" class="text-xs font-semibold bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none">
-                        <option value="CURRENT">Desafio Atual</option>
-                        <option value="ALL">Todos os Temas</option>
-                    </select>
-                    <button id="btn-clear-ranking" type="button" title="Limpar Ranking" class="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center transition">
-                        <i class="fa-solid fa-trash-can text-xs"></i>
-                    </button>
-                </div>
-            </div>
-
-            <div id="ranking-list" class="space-y-2">
-                <!-- Lista ordenada renderizada via JS -->
             </div>
         </div>
     </section>
@@ -449,12 +420,13 @@
             selectedCardId: null,  // Para interação por toque/clique rápido
             timerInterval: null,
             startTime: 0,
-            elapsedMs: 0,
-            ranking: []
+            elapsedMs: 0
         };
 
-        // Chave do LocalStorage
-        const STORAGE_KEY_RANKING = 'chrono_sort_ranking_v2';
+        // Conexão pública: o banco aceita apenas envio de resultados nesta página.
+        const SUPABASE_URL = 'https://bbgijezivjxerbeiaofc.supabase.co';
+        const SUPABASE_KEY = 'sb_publishable_oLQQvxXxLZk86r5EUOKLYA_uv648OQ1';
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
         // Referências rápidas do DOM
         const $ = (id) => document.getElementById(id);
@@ -463,7 +435,6 @@
          * INICIALIZAÇÃO
          */
         document.addEventListener('DOMContentLoaded', () => {
-            loadRankingFromStorage();
             initCustomInputs();
             renderThemesGrid();
             updateStartScreenUI();
@@ -573,15 +544,6 @@
         function updateStartScreenUI() {
             const challenge = getCurrentChallengeDefinition();
             $('start-active-theme-label').textContent = `Desafio: ${challenge.title} (${challenge.correctItems.length} itens)`;
-
-            const badge = $('start-ranking-badge');
-            const btnRank = $('btn-open-ranking-modal');
-            if (state.ranking.length > 0) {
-                badge.textContent = state.ranking.length;
-                btnRank.classList.remove('hidden');
-            } else {
-                btnRank.classList.add('hidden');
-            }
         }
 
         function renderThemesGrid() {
@@ -1004,7 +966,7 @@
         /**
          * FINALIZAÇÃO E CÁLCULO DE RESULTADO
          */
-        function finishGame() {
+        async function finishGame() {
             const total = state.slots.length;
             const filledCount = state.slots.filter(Boolean).length;
 
@@ -1023,16 +985,9 @@
                 const isCorrect = card.text === expectedText;
                 if (isCorrect) hits++;
                 const realPosition = correctList.indexOf(card.text) + 1;
-                return {
-                    position: idx + 1,
-                    userText: card.text,
-                    expectedText,
-                    isCorrect,
-                    realPosition
-                };
+                return { position: idx + 1, userText: card.text, expectedText, isCorrect, realPosition };
             });
 
-            // Salva no ranking
             const record = {
                 id: Date.now().toString(),
                 playerName: state.playerName,
@@ -1044,9 +999,22 @@
                 date: new Date().toISOString()
             };
 
-            state.ranking.push(record);
-            saveRankingToStorage();
-            updateStartScreenUI();
+            // Envia somente a pontuação deste participante. A consulta do ranking fica restrita à página administrativa.
+            try {
+                const { error } = await supabaseClient.from('pvv_scores').insert([{
+                    player_name: record.playerName,
+                    theme_id: record.themeId,
+                    theme_title: record.themeTitle,
+                    hits: record.hits,
+                    total: record.total,
+                    time_ms: record.timeMs
+                }]);
+                if (error) throw error;
+                showToast('Resultado registrado no ranking geral!', 'success');
+            } catch (error) {
+                console.error('Falha ao enviar resultado:', error);
+                showToast('Não foi possível enviar ao ranking. Confira a conexão e avise a organização.', 'error');
+            }
 
             renderResultScreen(record, reviewData);
             switchScreen('result');
@@ -1103,86 +1071,6 @@
                 </div>
             `).join('');
 
-            renderRankingList(record.id);
-        }
-
-        /**
-         * RANKING (LOCALSTORAGE)
-         */
-        function loadRankingFromStorage() {
-            try {
-                const raw = localStorage.getItem(STORAGE_KEY_RANKING);
-                state.ranking = raw ? JSON.parse(raw) : [];
-            } catch (e) {
-                state.ranking = [];
-            }
-        }
-
-        function saveRankingToStorage() {
-            try {
-                localStorage.setItem(STORAGE_KEY_RANKING, JSON.stringify(state.ranking));
-            } catch (e) {
-                console.warn('Não foi possível salvar no localStorage', e);
-            }
-        }
-
-        function renderRankingList(highlightRecordId = null) {
-            const filter = $('ranking-filter-theme').value;
-            const currentChallengeId = state.activeChallenge ? state.activeChallenge.id : getCurrentChallengeDefinition().id;
-
-            let filtered = [...state.ranking];
-            if (filter === 'CURRENT') {
-                filtered = filtered.filter(r => r.themeId === currentChallengeId);
-            }
-
-            // Critério de classificação: 1º Maior número de acertos | 2º Menor tempo
-            filtered.sort((a, b) => {
-                if (b.hits !== a.hits) return b.hits - a.hits;
-                return a.timeMs - b.timeMs;
-            });
-
-            const listEl = $('ranking-list');
-            if (filtered.length === 0) {
-                listEl.innerHTML = `<p class="text-center text-xs text-slate-400 py-6">Nenhum participante registrado neste filtro ainda.</p>`;
-                return;
-            }
-
-            listEl.innerHTML = filtered.map((entry, idx) => {
-                const isCurrent = entry.id === highlightRecordId;
-                const medalColors = [
-                    'bg-amber-400 text-amber-950',
-                    'bg-slate-300 text-slate-800',
-                    'bg-amber-600 text-white'
-                ];
-                const rankBadgeClass = idx < 3 ? medalColors[idx] : 'bg-slate-100 text-slate-600';
-
-                return `
-                    <div class="p-3 rounded-xl border ${isCurrent ? 'border-indigo-500 bg-indigo-50/60 ring-2 ring-indigo-500/20' : 'border-slate-200 bg-slate-50/50'} flex items-center justify-between gap-3">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <span class="w-7 h-7 rounded-lg font-black text-xs flex items-center justify-center shrink-0 ${rankBadgeClass}">
-                                ${idx + 1}º
-                            </span>
-                            <div class="min-w-0">
-                                <p class="text-sm font-extrabold text-slate-900 truncate">
-                                    ${escapeHtml(entry.playerName)}
-                                    ${isCurrent ? '<span class="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-600 text-white">VOCÊ</span>' : ''}
-                                </p>
-                                <p class="text-[11px] text-slate-500 truncate">${escapeHtml(entry.themeTitle)}</p>
-                            </div>
-                        </div>
-
-                        <div class="flex items-center gap-3 shrink-0 text-right">
-                            <div>
-                                <span class="block text-xs font-black text-emerald-600">${entry.hits}/${entry.total}</span>
-                                <span class="block text-[10px] font-semibold text-slate-400">acertos</span>
-                            </div>
-                            <div class="bg-white px-2.5 py-1 rounded-lg border border-slate-200">
-                                <span class="font-mono-timer text-xs font-bold text-indigo-600">${formatTime(entry.timeMs)}</span>
-                            </div>
-                        </div>
-                    </div>
-                `;
-            }).join('');
         }
 
         /**
@@ -1248,13 +1136,6 @@
                 showToast('Desafio atualizado!', 'success');
             });
 
-            // Botão de ver ranking direto da tela inicial
-            $('btn-open-ranking-modal').addEventListener('click', () => {
-                $('result-summary-card').classList.add('hidden');
-                $('result-review-container').classList.add('hidden');
-                renderRankingList();
-                switchScreen('result');
-            });
 
             // Controles da Tela de Jogo
             $('btn-quit-game').addEventListener('click', () => {
@@ -1290,19 +1171,6 @@
                 switchScreen('start');
             });
 
-            $('ranking-filter-theme').addEventListener('change', () => {
-                renderRankingList();
-            });
-
-            $('btn-clear-ranking').addEventListener('click', () => {
-                showConfirmModal('Limpar Ranking?', 'Todos os resultados salvos neste aparelho serão apagados.', () => {
-                    state.ranking = [];
-                    saveRankingToStorage();
-                    updateStartScreenUI();
-                    renderRankingList();
-                    showToast('Ranking apagado.', 'info');
-                });
-            });
         }
     </script>
 </body>
